@@ -488,12 +488,26 @@ function renderCharts() { if(!chartsDirty) return; chartsDirty=false;
   const w7 = records.slice(-7);
   document.getElementById("statWeek").innerHTML = (w7.reduce((s,r)=>s+r.condition,0)/w7.length).toFixed(1)+'<span class="stat-unit">/5</span>';
 
+
+  const bgGradient={id:"bgGradient",beforeDatasetsDraw(chart){
+    const {ctx,chartArea,scales:{y}}=chart; if(!chartArea) return;
+    const top=y.getPixelForValue(5), bottom=y.getPixelForValue(1);
+    const g=ctx.createLinearGradient(0,top,0,bottom);
+    g.addColorStop(0,"rgba(239,68,68,0.35)");
+    g.addColorStop(0.35,"rgba(251,191,36,0.22)");
+    g.addColorStop(0.65,"rgba(163,230,53,0.15)");
+    g.addColorStop(1,"rgba(56,189,248,0.30)");
+    ctx.save(); ctx.fillStyle=g;
+    ctx.fillRect(chartArea.left,top,chartArea.right-chartArea.left,bottom-top);
+    ctx.restore();
+  }};
   // Line
   const d30 = records;
   if (charts.line) charts.line.destroy();
   charts.line = new Chart(document.getElementById("lineChart").getContext("2d"), {
     type:"line",
-    data:{ labels:d30.map(r=>fmtDate(r.date)), datasets:[{ data:d30.map(r=>r.condition), borderColor:"#3d7a60", backgroundColor:"rgba(61,122,96,0.08)", borderWidth:2.5, pointRadius:0, pointHoverRadius:4, tension:0.2, fill:true }] },
+    data:{ labels:d30.map(r=>fmtDate(r.date)), datasets:[{ data:d30.map(r=>r.condition), borderColor:"#3d7a60", backgroundColor:"rgba(61,122,96,0.08)", borderWidth:2.5, pointRadius:0, pointHoverRadius:4, tension:0.2, fill:false }] },
+    plugins:[bgGradient],
     options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{min:1,max:5,ticks:{stepSize:1,font:{size:10}},grid:{color:"#f0ede8"}}, x:{ticks:{font:{size:10},maxTicksLimit:8},grid:{color:"#f0ede8"}} }, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:ctx=>CONDS[ctx.raw-1]?.label}} }, animation:false }
   });
 
