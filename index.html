@@ -225,9 +225,9 @@
       <div class="stat-card"><div class="stat-label">直近7日</div><div class="stat-value" id="statWeek" style="color:#c07a3a">—</div></div>
     </div>
     <div class="chart-card">
-      <div class="chart-title">肌状態の推移（直近30日）</div>
+      <div class="chart-title">肌状態の推移（全期間）</div>
       <canvas id="lineChart" height="160"></canvas>
-      <div class="chart-note">↑ 良い（1） ／ ↓ 悪い（5）</div>
+      <div class="chart-note">↑ 悪い（5） ／ ↓ 良い（1）</div>
     </div>
     <div class="chart-card">
       <div class="chart-title">曜日別の平均状態</div>
@@ -482,12 +482,12 @@ function updateCharts() {
   document.getElementById("statWeek").innerHTML = (w7.reduce((s,r)=>s+r.condition,0)/w7.length).toFixed(1)+'<span class="stat-unit">/5</span>';
 
   // Line
-  const d30 = records.slice(-30);
+  const d30 = records;
   if (charts.line) charts.line.destroy();
   charts.line = new Chart(document.getElementById("lineChart").getContext("2d"), {
     type:"line",
-    data:{ labels:d30.map(r=>fmtDate(r.date)), datasets:[{ data:d30.map(r=>r.condition), borderColor:"#3d7a60", backgroundColor:"rgba(61,122,96,0.08)", borderWidth:2.5, pointBackgroundColor:"#3d7a60", pointRadius:3, tension:0.35, fill:true }] },
-    options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{reverse:true,min:1,max:5,ticks:{stepSize:1,font:{size:10}},grid:{color:"#f0ede8"}}, x:{ticks:{font:{size:10},maxTicksLimit:8},grid:{color:"#f0ede8"}} }, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:ctx=>CONDS[ctx.raw-1]?.label}} }, animation:{duration:600} }
+    data:{ labels:d30.map(r=>fmtDate(r.date)), datasets:[{ data:d30.map(r=>r.condition), borderColor:"#3d7a60", backgroundColor:"rgba(61,122,96,0.08)", borderWidth:2.5, pointRadius:0, pointHoverRadius:4, tension:0.2, fill:true }] },
+    options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{min:1,max:5,ticks:{stepSize:1,font:{size:10}},grid:{color:"#f0ede8"}}, x:{ticks:{font:{size:10},maxTicksLimit:8},grid:{color:"#f0ede8"}} }, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:ctx=>CONDS[ctx.raw-1]?.label}} }, animation:{duration:600} }
   });
 
   // Weekday
@@ -500,7 +500,7 @@ function updateCharts() {
   charts.weekday = new Chart(document.getElementById("weekdayChart").getContext("2d"), {
     type:"bar",
     data:{ labels:days, datasets:[{ data:avgs, backgroundColor:colors, borderRadius:6 }] },
-    options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{reverse:true,min:1,max:5,ticks:{stepSize:1,font:{size:10}},grid:{color:"#f0ede8"}}, x:{ticks:{font:{size:11}},grid:{display:false}} }, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:ctx=>ctx.raw?`${ctx.raw}/5`:"データなし"}} }, animation:{duration:600} }
+    options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{min:1,max:5,ticks:{stepSize:1,font:{size:10}},grid:{color:"#f0ede8"}}, x:{ticks:{font:{size:11}},grid:{display:false}} }, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:ctx=>ctx.raw?`${ctx.raw}/5`:"データなし"}} }, animation:{duration:600} }
   });
 
   // Triggers
@@ -682,7 +682,7 @@ async function runAnalysis(){
       "<h3>💡 提言</h3><ul>"+advice.map(a=>"<li>"+a+"</li>").join("")+"</ul>"+
       "<p style='font-size:11px;color:var(--text-soft);margin-top:10px'>※記録データと天気予報からの統計的な目安です。医療的な判断の代わりにはなりません。</p>";
   }catch(e){
-    card.innerHTML="<p>分析に失敗しました。通信環境を確認して、もう一度押してください。</p>";
+    card.innerHTML="<p>分析に失敗しました。通信環境を確認して、もう一度押してください。</p><p style=\"font-size:11px;color:var(--text-soft)\">エラー詳細: "+(e&&e.message?e.message:e)+"</p>";
   }finally{
     btn.disabled=false; btn.textContent="🔍 分析する（悪化予測と提言）";
   }
