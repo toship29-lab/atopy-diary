@@ -8,104 +8,6 @@
 <meta name="apple-mobile-web-app-title" content="アトピー日記">
 <title>アトピー日記</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js">
-// ── 分析 ──
-function avgOf(arr){ return arr.length ? arr.reduce((a,b)=>a+b,0)/arr.length : null; }
-function fmt(n){ return n==null ? "—" : n.toFixed(2); }
-
-async function runAnalysis(){
-  const btn=document.getElementById("analysisBtn");
-  const card=document.getElementById("analysisCard");
-  btn.disabled=true; btn.textContent="分析中…";
-  card.style.display="block"; card.innerHTML="<p>記録と天気予報を分析しています…</p>";
-  try{
-    const recs=[...records].sort((a,b)=>a.date.localeCompare(b.date));
-    if(recs.length<14){ card.innerHTML="<p>分析には14日分以上の記録が必要です（現在"+recs.length+"日分）。</p>"; return; }
-    const conds=recs.map(r=>r.condition);
-    const overall=avgOf(conds);
-    const last7=avgOf(conds.slice(-7)), prev7=avgOf(conds.slice(-14,-7));
-    const last30=avgOf(conds.slice(-30));
-    // 傾向（直近30日の回帰の傾き）
-    const seg=conds.slice(-30); const n=seg.length;
-    const mx=(n-1)/2, my=avgOf(seg);
-    let num=0,den=0; seg.forEach((y,i)=>{num+=(i-mx)*(y-my);den+=(i-mx)*(i-mx);});
-    const slope=den?num/den:0;
-    const trendTxt = slope>0.02 ? "悪化傾向" : slope<-0.02 ? "改善傾向" : "横ばい";
-    // 悪い日（4以上）の間隔
-    const badDates=recs.filter(r=>r.condition>=4).map(r=>new Date(r.date+"T00:00:00"));
-    const badRate=badDates.length/recs.length*100;
-    let nextBadTxt="悪い日（状態4以上）の記録が少なく、周期からは予測できませんでした。";
-    if(badDates.length>=3){
-      const gaps=[]; for(let i=1;i<badDates.length;i++) gaps.push((badDates[i]-badDates[i-1])/86400000);
-      gaps.sort((a,b)=>a-b); const med=gaps[Math.floor(gaps.length/2)];
-      const last=badDates[badDates.length-1];
-      const next=new Date(last.getTime()+med*86400000);
-      const today=new Date(); today.setHours(0,0,0,0);
-      const diff=Math.round((next-today)/86400000);
-      nextBadTxt="悪い日の間隔は中央値で約"+Math.round(med)+"日。直近の悪い日は"+last.toISOString().slice(0,10)+"なので、周期だけから見ると次の悪化は"+next.toISOString().slice(0,10)+"頃（"+(diff>=0?"あと約"+diff+"日":"約"+(-diff)+"日前が目安で、すでに要注意期間")+"）です。";
-    }
-    // 誘因との関係
-    const trigStats=TRIGGERS.map(t=>{
-      const withR=recs.filter(r=>(r.triggers||[]).includes(t));
-      const withoutR=recs.filter(r=>!(r.triggers||[]).includes(t));
-      return {t, cnt:withR.length, diff:(withR.length&&withoutR.length)?avgOf(withR.map(r=>r.condition))-avgOf(withoutR.map(r=>r.condition)):null};
-    }).filter(x=>x.cnt>=5&&x.diff!=null).sort((a,b)=>b.diff-a.diff);
-    const topTrig=trigStats.filter(x=>x.diff>0.15).slice(0,3);
-    // 睡眠・天気との関係
-    function groupAvg(field, values){
-      return values.map(v=>{const g=recs.filter(r=>r[field]===v);return {v,cnt:g.length,avg:g.length?avgOf(g.map(r=>r.condition)):null};}).filter(x=>x.cnt>=5);
-    }
-    const sleepStats=groupAvg("sleep",SLEEP);
-    const weatherStats=groupAvg("weather",WEATHER);
-    const worstSleep=sleepStats.length?[...sleepStats].sort((a,b)=>b.avg-a.avg)[0]:null;
-    const worstWeather=weatherStats.length?[...weatherStats].sort((a,b)=>b.avg-a.avg)[0]:null;
-    // 曜日
-    const wdStats=WEEKDAYS.map((w,i)=>{const g=recs.filter(r=>new Date(r.date+"T00:00:00").getDay()===i);return {w,cnt:g.length,avg:g.length?avgOf(g.map(r=>r.condition)):null};}).filter(x=>x.cnt>=5);
-    const worstWd=wdStats.length?[...wdStats].sort((a,b)=>b.avg-a.avg)[0]:null;
-    // 天気予報（枚方市・Open-Meteo）
-    let forecastHtml="<p>天気予報を取得できませんでした。</p>", riskDays=[];
-    try{
-      const url="https://api.open-meteo.com/v1/forecast?latitude=34.814&longitude=135.651&daily=temperature_2m_max,temperature_2m_min,relative_humidity_2m_mean,precipitation_probability_max&timezone=Asia%2FTokyo&forecast_days=7";
-      const res=await fetch(url); const fc=await res.json();
-      const drySensitive = trigStats.some(x=>x.t==="乾燥"&&x.diff>0.15);
-      const tempSensitive = trigStats.some(x=>x.t==="気温変化"&&x.diff>0.15);
-      let rows="";
-      fc.daily.time.forEach((d,i)=>{
-        const tmax=fc.daily.temperature_2m_max[i], tmin=fc.daily.temperature_2m_min[i];
-        const hum=fc.daily.relative_humidity_2m_mean[i];
-        let score=0; const reasons=[];
-        if(hum!=null&&hum<50){score+=drySensitive?2:1;reasons.push("湿度"+Math.round(hum)+"%と乾燥");}
-        else if(hum!=null&&hum<60){score+=1;reasons.push("湿度"+Math.round(hum)+"%");}
-        if(tmax-tmin>=10){score+=tempSensitive?2:1;reasons.push("寒暖差"+Math.round(tmax-tmin)+"℃");}
-        if(i>0&&fc.daily.temperature_2m_max[i-1]-tmax>=3){score+=1;reasons.push("前日より冷え込み");}
-        const level=score>=3?["高","risk-high"]:score>=1?["中","risk-mid"]:["低","risk-low"];
-        if(score>=2) riskDays.push({d,reasons});
-        rows+="<li>"+d+"（"+WEEKDAYS[new Date(d+"T00:00:00").getDay()]+"）最高"+Math.round(tmax)+"℃／最低"+Math.round(tmin)+"℃・湿度"+(hum==null?"—":Math.round(hum)+"%")+" → 悪化リスク <span class='"+level[1]+"'>"+level[0]+"</span>"+(reasons.length?"（"+reasons.join("、")+"）":"")+"</li>";
-      });
-      forecastHtml="<ul>"+rows+"</ul>";
-    }catch(e){}
-    // 提言
-    const advice=[];
-    if(riskDays.length) advice.push("今後7日では "+riskDays.map(x=>x.d).join("、")+" が要注意日です。その前日から保湿を厚めにし、刺激の強いケアは避けてください。");
-    topTrig.forEach(x=>advice.push("「"+x.t+"」の日は平均で状態が"+x.diff.toFixed(2)+"悪くなっています（"+x.cnt+"回記録）。この誘因を避ける・対策するのが最優先です。"));
-    if(worstSleep&&worstSleep.avg>overall+0.2) advice.push("睡眠「"+worstSleep.v+"」の日は平均"+fmt(worstSleep.avg)+"と悪めです。睡眠時間の確保が効きそうです。");
-    if(slope>0.02) advice.push("直近30日は悪化傾向です。2週間以上続くようなら、受診時にこの記録を見せて相談してください。");
-    if(!advice.length) advice.push("目立った悪化要因は見つかりませんでした。今のケアを続けてください。");
-    card.innerHTML =
-      "<h3>📈 現在の状況（記録"+recs.length+"日分）</h3>"+
-      "<p>全体平均 "+fmt(overall)+"／直近30日平均 "+fmt(last30)+"／直近7日平均 "+fmt(last7)+"（その前7日 "+fmt(prev7)+"）。直近30日の傾向は<b>"+trendTxt+"</b>です。悪い日（状態4以上）は全体の"+badRate.toFixed(0)+"%です。</p>"+
-      "<h3>🗓 次に悪化しそうな時期</h3><p>"+nextBadTxt+"</p>"+
-      "<h3>🌦 今後7日の天気と悪化リスク（枚方市）</h3>"+forecastHtml+
-      "<h3>🔎 悪化と関係が強い誘因</h3>"+
-      (trigStats.length?"<ul>"+trigStats.slice(0,5).map(x=>"<li>"+x.t+"：ある日は平均"+(x.diff>=0?"+":"")+x.diff.toFixed(2)+"（"+x.cnt+"回）</li>").join("")+"</ul>":"<p>誘因の記録が少なく判定できません。</p>")+
-      "<p>"+(worstWeather?"天気では「"+worstWeather.v+"」の日が平均"+fmt(worstWeather.avg)+"と最も悪め。":"")+(worstWd?"曜日では"+worstWd.w+"曜日が平均"+fmt(worstWd.avg)+"と悪めです。":"")+"</p>"+
-      "<h3>💡 提言</h3><ul>"+advice.map(a=>"<li>"+a+"</li>").join("")+"</ul>"+
-      "<p style='font-size:11px;color:var(--text-soft);margin-top:10px'>※記録データと天気予報からの統計的な目安です。医療的な判断の代わりにはなりません。</p>";
-  }catch(e){
-    card.innerHTML="<p>分析に失敗しました。通信環境を確認して、もう一度押してください。</p>";
-  }finally{
-    btn.disabled=false; btn.textContent="🔍 分析する（悪化予測と提言）";
-  }
-}
 </script>
 <style>
   :root {
@@ -687,6 +589,104 @@ if (sessionStorage.getItem(AUTH_KEY) === "ok") {
   document.getElementById("pwInput").focus();
 }
 
+// ── 分析 ──
+function avgOf(arr){ return arr.length ? arr.reduce((a,b)=>a+b,0)/arr.length : null; }
+function fmt(n){ return n==null ? "—" : n.toFixed(2); }
+
+async function runAnalysis(){
+  const btn=document.getElementById("analysisBtn");
+  const card=document.getElementById("analysisCard");
+  btn.disabled=true; btn.textContent="分析中…";
+  card.style.display="block"; card.innerHTML="<p>記録と天気予報を分析しています…</p>";
+  try{
+    const recs=[...records].sort((a,b)=>a.date.localeCompare(b.date));
+    if(recs.length<14){ card.innerHTML="<p>分析には14日分以上の記録が必要です（現在"+recs.length+"日分）。</p>"; return; }
+    const conds=recs.map(r=>r.condition);
+    const overall=avgOf(conds);
+    const last7=avgOf(conds.slice(-7)), prev7=avgOf(conds.slice(-14,-7));
+    const last30=avgOf(conds.slice(-30));
+    // 傾向（直近30日の回帰の傾き）
+    const seg=conds.slice(-30); const n=seg.length;
+    const mx=(n-1)/2, my=avgOf(seg);
+    let num=0,den=0; seg.forEach((y,i)=>{num+=(i-mx)*(y-my);den+=(i-mx)*(i-mx);});
+    const slope=den?num/den:0;
+    const trendTxt = slope>0.02 ? "悪化傾向" : slope<-0.02 ? "改善傾向" : "横ばい";
+    // 悪い日（4以上）の間隔
+    const badDates=recs.filter(r=>r.condition>=4).map(r=>new Date(r.date+"T00:00:00"));
+    const badRate=badDates.length/recs.length*100;
+    let nextBadTxt="悪い日（状態4以上）の記録が少なく、周期からは予測できませんでした。";
+    if(badDates.length>=3){
+      const gaps=[]; for(let i=1;i<badDates.length;i++) gaps.push((badDates[i]-badDates[i-1])/86400000);
+      gaps.sort((a,b)=>a-b); const med=gaps[Math.floor(gaps.length/2)];
+      const last=badDates[badDates.length-1];
+      const next=new Date(last.getTime()+med*86400000);
+      const today=new Date(); today.setHours(0,0,0,0);
+      const diff=Math.round((next-today)/86400000);
+      nextBadTxt="悪い日の間隔は中央値で約"+Math.round(med)+"日。直近の悪い日は"+last.toISOString().slice(0,10)+"なので、周期だけから見ると次の悪化は"+next.toISOString().slice(0,10)+"頃（"+(diff>=0?"あと約"+diff+"日":"約"+(-diff)+"日前が目安で、すでに要注意期間")+"）です。";
+    }
+    // 誘因との関係
+    const trigStats=TRIGGERS.map(t=>{
+      const withR=recs.filter(r=>(r.triggers||[]).includes(t));
+      const withoutR=recs.filter(r=>!(r.triggers||[]).includes(t));
+      return {t, cnt:withR.length, diff:(withR.length&&withoutR.length)?avgOf(withR.map(r=>r.condition))-avgOf(withoutR.map(r=>r.condition)):null};
+    }).filter(x=>x.cnt>=5&&x.diff!=null).sort((a,b)=>b.diff-a.diff);
+    const topTrig=trigStats.filter(x=>x.diff>0.15).slice(0,3);
+    // 睡眠・天気との関係
+    function groupAvg(field, values){
+      return values.map(v=>{const g=recs.filter(r=>r[field]===v);return {v,cnt:g.length,avg:g.length?avgOf(g.map(r=>r.condition)):null};}).filter(x=>x.cnt>=5);
+    }
+    const sleepStats=groupAvg("sleep",SLEEP);
+    const weatherStats=groupAvg("weather",WEATHER);
+    const worstSleep=sleepStats.length?[...sleepStats].sort((a,b)=>b.avg-a.avg)[0]:null;
+    const worstWeather=weatherStats.length?[...weatherStats].sort((a,b)=>b.avg-a.avg)[0]:null;
+    // 曜日
+    const wdStats=WEEKDAYS.map((w,i)=>{const g=recs.filter(r=>new Date(r.date+"T00:00:00").getDay()===i);return {w,cnt:g.length,avg:g.length?avgOf(g.map(r=>r.condition)):null};}).filter(x=>x.cnt>=5);
+    const worstWd=wdStats.length?[...wdStats].sort((a,b)=>b.avg-a.avg)[0]:null;
+    // 天気予報（枚方市・Open-Meteo）
+    let forecastHtml="<p>天気予報を取得できませんでした。</p>", riskDays=[];
+    try{
+      const url="https://api.open-meteo.com/v1/forecast?latitude=34.814&longitude=135.651&daily=temperature_2m_max,temperature_2m_min,relative_humidity_2m_mean,precipitation_probability_max&timezone=Asia%2FTokyo&forecast_days=7";
+      const res=await fetch(url); const fc=await res.json();
+      const drySensitive = trigStats.some(x=>x.t==="乾燥"&&x.diff>0.15);
+      const tempSensitive = trigStats.some(x=>x.t==="気温変化"&&x.diff>0.15);
+      let rows="";
+      fc.daily.time.forEach((d,i)=>{
+        const tmax=fc.daily.temperature_2m_max[i], tmin=fc.daily.temperature_2m_min[i];
+        const hum=fc.daily.relative_humidity_2m_mean[i];
+        let score=0; const reasons=[];
+        if(hum!=null&&hum<50){score+=drySensitive?2:1;reasons.push("湿度"+Math.round(hum)+"%と乾燥");}
+        else if(hum!=null&&hum<60){score+=1;reasons.push("湿度"+Math.round(hum)+"%");}
+        if(tmax-tmin>=10){score+=tempSensitive?2:1;reasons.push("寒暖差"+Math.round(tmax-tmin)+"℃");}
+        if(i>0&&fc.daily.temperature_2m_max[i-1]-tmax>=3){score+=1;reasons.push("前日より冷え込み");}
+        const level=score>=3?["高","risk-high"]:score>=1?["中","risk-mid"]:["低","risk-low"];
+        if(score>=2) riskDays.push({d,reasons});
+        rows+="<li>"+d+"（"+WEEKDAYS[new Date(d+"T00:00:00").getDay()]+"）最高"+Math.round(tmax)+"℃／最低"+Math.round(tmin)+"℃・湿度"+(hum==null?"—":Math.round(hum)+"%")+" → 悪化リスク <span class='"+level[1]+"'>"+level[0]+"</span>"+(reasons.length?"（"+reasons.join("、")+"）":"")+"</li>";
+      });
+      forecastHtml="<ul>"+rows+"</ul>";
+    }catch(e){}
+    // 提言
+    const advice=[];
+    if(riskDays.length) advice.push("今後7日では "+riskDays.map(x=>x.d).join("、")+" が要注意日です。その前日から保湿を厚めにし、刺激の強いケアは避けてください。");
+    topTrig.forEach(x=>advice.push("「"+x.t+"」の日は平均で状態が"+x.diff.toFixed(2)+"悪くなっています（"+x.cnt+"回記録）。この誘因を避ける・対策するのが最優先です。"));
+    if(worstSleep&&worstSleep.avg>overall+0.2) advice.push("睡眠「"+worstSleep.v+"」の日は平均"+fmt(worstSleep.avg)+"と悪めです。睡眠時間の確保が効きそうです。");
+    if(slope>0.02) advice.push("直近30日は悪化傾向です。2週間以上続くようなら、受診時にこの記録を見せて相談してください。");
+    if(!advice.length) advice.push("目立った悪化要因は見つかりませんでした。今のケアを続けてください。");
+    card.innerHTML =
+      "<h3>📈 現在の状況（記録"+recs.length+"日分）</h3>"+
+      "<p>全体平均 "+fmt(overall)+"／直近30日平均 "+fmt(last30)+"／直近7日平均 "+fmt(last7)+"（その前7日 "+fmt(prev7)+"）。直近30日の傾向は<b>"+trendTxt+"</b>です。悪い日（状態4以上）は全体の"+badRate.toFixed(0)+"%です。</p>"+
+      "<h3>🗓 次に悪化しそうな時期</h3><p>"+nextBadTxt+"</p>"+
+      "<h3>🌦 今後7日の天気と悪化リスク（枚方市）</h3>"+forecastHtml+
+      "<h3>🔎 悪化と関係が強い誘因</h3>"+
+      (trigStats.length?"<ul>"+trigStats.slice(0,5).map(x=>"<li>"+x.t+"：ある日は平均"+(x.diff>=0?"+":"")+x.diff.toFixed(2)+"（"+x.cnt+"回）</li>").join("")+"</ul>":"<p>誘因の記録が少なく判定できません。</p>")+
+      "<p>"+(worstWeather?"天気では「"+worstWeather.v+"」の日が平均"+fmt(worstWeather.avg)+"と最も悪め。":"")+(worstWd?"曜日では"+worstWd.w+"曜日が平均"+fmt(worstWd.avg)+"と悪めです。":"")+"</p>"+
+      "<h3>💡 提言</h3><ul>"+advice.map(a=>"<li>"+a+"</li>").join("")+"</ul>"+
+      "<p style='font-size:11px;color:var(--text-soft);margin-top:10px'>※記録データと天気予報からの統計的な目安です。医療的な判断の代わりにはなりません。</p>";
+  }catch(e){
+    card.innerHTML="<p>分析に失敗しました。通信環境を確認して、もう一度押してください。</p>";
+  }finally{
+    btn.disabled=false; btn.textContent="🔍 分析する（悪化予測と提言）";
+  }
+}
 </script>
 </body>
 </html>
