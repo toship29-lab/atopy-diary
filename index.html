@@ -599,7 +599,7 @@ async function runAnalysis(){
   btn.disabled=true; btn.textContent="分析中…";
   card.style.display="block"; card.innerHTML="<p>記録と天気予報を分析しています…</p>";
   try{
-    const recs=[...records].sort((a,b)=>a.date.localeCompare(b.date));
+    const recs=records.map(r=>({...r,date:String(r.date).slice(0,10)})).sort((a,b)=>a.date.localeCompare(b.date));
     if(recs.length<14){ card.innerHTML="<p>分析には14日分以上の記録が必要です（現在"+recs.length+"日分）。</p>"; return; }
     const conds=recs.map(r=>r.condition);
     const overall=avgOf(conds);
