@@ -167,7 +167,8 @@
   <div class="tabs">
     <button class="tab active" onclick="switchTab(0)">記録する</button>
     <button class="tab" onclick="switchTab(1)">グラフ</button>
-    <button class="tab" onclick="switchTab(2)">振り返り</button>
+    <button class="tab" onclick="switchTab(2)">分析・報告</button>
+    <button class="tab" onclick="switchTab(3)">振り返り</button>
   </div>
 </div>
 
@@ -216,10 +217,6 @@
     <div class="empty-sub">2日以上記録するとグラフが表示されます</div>
   </div>
   <div id="chartContent" style="display:none">
-    
-    <button class="analysis-btn" id="analysisBtn" onclick="runAnalysis()">🔍 分析する（悪化予測と提言）</button>
-    <button class="analysis-btn" id="reportBtn" onclick="runReport()" style="background:linear-gradient(135deg,#4a6fa5,#6f97c4);box-shadow:0 4px 16px rgba(74,111,165,0.28)">🏥 皮膚科医へ報告</button>
-    <div class="analysis-card" id="analysisCard"></div>
     <div class="stats-grid">
       <div class="stat-card"><div class="stat-label">平均状態</div><div class="stat-value" id="statAvg" style="color:#2d5a45">—</div></div>
       <div class="stat-card"><div class="stat-label">記録日数</div><div class="stat-value" id="statDays" style="color:#4a6fa5">—</div></div>
@@ -242,7 +239,14 @@
   </div>
 </div>
 
-<!-- TAB 2 -->
+<!-- TAB 2 分析・報告 -->
+<div class="page" id="pageAnalysis">
+<button class="analysis-btn" id="analysisBtn" onclick="runAnalysis()">🔍 分析する（悪化予測と提言）</button>
+    <button class="analysis-btn" id="reportBtn" onclick="runReport()" style="background:linear-gradient(135deg,#4a6fa5,#6f97c4);box-shadow:0 4px 16px rgba(74,111,165,0.28)">🏥 皮膚科医へ報告</button>
+    <div class="analysis-card" id="analysisCard"></div>
+</div>
+
+<!-- TAB 3 -->
 <div class="page" id="page2">
   <div id="reviewLoading" class="loading"><span class="loading-spinner">🌿</span>データを読み込み中...</div>
   <div id="reviewEmpty" class="empty" style="display:none">
@@ -466,7 +470,9 @@ async function saveRecord() {
 function fmtDate(d) { const dt = new Date(d); return `${dt.getMonth()+1}/${dt.getDate()}`; }
 function weekday(d) { return WEEKDAYS[new Date(d).getDay()]; }
 
-function updateCharts() {
+let chartsDirty=true;
+function updateCharts() { chartsDirty=true; document.getElementById("chartLoading").style.display="none"; if(document.getElementById("page1").classList.contains("active")) renderCharts(); }
+function renderCharts() { if(!chartsDirty) return; chartsDirty=false;
   document.getElementById("chartLoading").style.display = "none";
   if (records.length < 2) {
     document.getElementById("chartEmpty").style.display = "block";
@@ -488,7 +494,7 @@ function updateCharts() {
   charts.line = new Chart(document.getElementById("lineChart").getContext("2d"), {
     type:"line",
     data:{ labels:d30.map(r=>fmtDate(r.date)), datasets:[{ data:d30.map(r=>r.condition), borderColor:"#3d7a60", backgroundColor:"rgba(61,122,96,0.08)", borderWidth:2.5, pointRadius:0, pointHoverRadius:4, tension:0.2, fill:true }] },
-    options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{min:1,max:5,ticks:{stepSize:1,font:{size:10}},grid:{color:"#f0ede8"}}, x:{ticks:{font:{size:10},maxTicksLimit:8},grid:{color:"#f0ede8"}} }, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:ctx=>CONDS[ctx.raw-1]?.label}} }, animation:{duration:600} }
+    options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{min:1,max:5,ticks:{stepSize:1,font:{size:10}},grid:{color:"#f0ede8"}}, x:{ticks:{font:{size:10},maxTicksLimit:8},grid:{color:"#f0ede8"}} }, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:ctx=>CONDS[ctx.raw-1]?.label}} }, animation:false }
   });
 
   // Weekday
@@ -501,7 +507,7 @@ function updateCharts() {
   charts.weekday = new Chart(document.getElementById("weekdayChart").getContext("2d"), {
     type:"bar",
     data:{ labels:days, datasets:[{ data:avgs, backgroundColor:colors, borderRadius:6 }] },
-    options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{min:1,max:5,ticks:{stepSize:1,font:{size:10}},grid:{color:"#f0ede8"}}, x:{ticks:{font:{size:11}},grid:{display:false}} }, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:ctx=>ctx.raw?`${ctx.raw}/5`:"データなし"}} }, animation:{duration:600} }
+    options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{min:1,max:5,ticks:{stepSize:1,font:{size:10}},grid:{color:"#f0ede8"}}, x:{ticks:{font:{size:11}},grid:{display:false}} }, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:ctx=>ctx.raw?`${ctx.raw}/5`:"データなし"}} }, animation:false }
   });
 
   // Triggers
@@ -514,7 +520,7 @@ function updateCharts() {
   charts.trigger = new Chart(document.getElementById("triggerChart").getContext("2d"), {
     type:"bar",
     data:{ labels:sorted.map(e=>e[0]), datasets:[{ data:sorted.map(e=>e[1]), backgroundColor:"#c07a3a", borderRadius:5 }] },
-    options:{ indexAxis:"y", responsive:true, maintainAspectRatio:false, scales:{ x:{ticks:{font:{size:10},stepSize:1},grid:{color:"#f0ede8"}}, y:{ticks:{font:{size:11}},grid:{display:false}} }, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:ctx=>`${ctx.raw}回`}} }, animation:{duration:600} }
+    options:{ indexAxis:"y", responsive:true, maintainAspectRatio:false, scales:{ x:{ticks:{font:{size:10},stepSize:1},grid:{color:"#f0ede8"}}, y:{ticks:{font:{size:11}},grid:{display:false}} }, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:ctx=>`${ctx.raw}回`}} }, animation:false }
   });
 }
 
@@ -546,6 +552,7 @@ function updateRecordList() {
 function switchTab(n) {
   document.querySelectorAll(".tab").forEach((t,i)=>t.classList.toggle("active",i===n));
   document.querySelectorAll(".page").forEach((p,i)=>p.classList.toggle("active",i===n));
+  if (n===1) renderCharts();
   if (n===0) {
     const today = new Date().toISOString().slice(0,10);
     document.getElementById("recordDate").value = today;
