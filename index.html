@@ -218,6 +218,7 @@
   <div id="chartContent" style="display:none">
     
     <button class="analysis-btn" id="analysisBtn" onclick="runAnalysis()">🔍 分析する（悪化予測と提言）</button>
+    <button class="analysis-btn" id="reportBtn" onclick="runReport()" style="background:linear-gradient(135deg,#4a6fa5,#6f97c4);box-shadow:0 4px 16px rgba(74,111,165,0.28)">🏥 皮膚科医へ報告</button>
     <div class="analysis-card" id="analysisCard"></div>
     <div class="stats-grid">
       <div class="stat-card"><div class="stat-label">平均状態</div><div class="stat-value" id="statAvg" style="color:#2d5a45">—</div></div>
@@ -685,6 +686,72 @@ async function runAnalysis(){
     card.innerHTML="<p>分析に失敗しました。通信環境を確認して、もう一度押してください。</p><p style=\"font-size:11px;color:var(--text-soft)\">エラー詳細: "+(e&&e.message?e.message:e)+"</p>";
   }finally{
     btn.disabled=false; btn.textContent="🔍 分析する（悪化予測と提言）";
+  }
+}
+
+// ── 皮膚科医への報告 ──
+function runReport(){
+  const card=document.getElementById("analysisCard");
+  card.style.display="block";
+  const recs=records.map(r=>({...r,date:String(r.date).slice(0,10)})).sort((a,b)=>a.date.localeCompare(b.date));
+  if(!recs.length){ card.innerHTML="<p>記録がありません。</p>"; return; }
+  const first=recs[0].date, last=recs[recs.length-1].date;
+  const daysTotal=Math.round((new Date(last+"T00:00:00")-new Date(first+"T00:00:00"))/86400000)+1;
+  const uniqDays=new Set(recs.map(r=>r.date)).size;
+  const inputRate=(uniqDays/daysTotal*100).toFixed(0);
+  const conds=recs.map(r=>r.condition);
+  const overall=avgOf(conds);
+  const dist=[1,2,3,4,5].map(v=>conds.filter(c=>c===v).length);
+  // 月別平均
+  const byMonth={};
+  recs.forEach(r=>{const m=r.date.slice(0,7);(byMonth[m]=byMonth[m]||[]).push(r.condition);});
+  const monthRows=Object.keys(byMonth).sort().map(m=>m+"：平均"+fmt(avgOf(byMonth[m]))+"（"+byMonth[m].length+"日分）");
+  // 悪化期間（状態4以上の日と、その前後を含むまとまり）
+  const bad=recs.filter(r=>r.condition>=4);
+  const episodes=[];
+  bad.forEach(r=>{
+    const d=new Date(r.date+"T00:00:00");
+    const cur=episodes[episodes.length-1];
+    if(cur && (d-cur.endDate)/86400000<=7){ cur.end=r.date; cur.endDate=d; cur.days++; cur.max=Math.max(cur.max,r.condition); }
+    else episodes.push({start:r.date,end:r.date,endDate:d,days:1,max:r.condition});
+  });
+  // 部位・誘因の頻度
+  function freq(field,values){
+    return values.map(v=>({v,cnt:recs.filter(r=>(r[field]||[]).includes(v)).length}))
+      .filter(x=>x.cnt>0).sort((a,b)=>b.cnt-a.cnt);
+  }
+  const partFreq=freq("parts",PARTS);
+  const trigFreq=freq("triggers",TRIGGERS);
+  const last30=avgOf(conds.slice(-30));
+  const lines=[];
+  lines.push("【アトピー日記 報告】");
+  lines.push("記録期間："+first+" 〜 "+last+"（"+daysTotal+"日間）");
+  lines.push("入力率："+inputRate+"%（"+uniqDays+"日分／"+daysTotal+"日）");
+  lines.push("肌状態（1=とても良い〜5=とても悪い）：全体平均"+fmt(overall)+"、直近30日平均"+fmt(last30));
+  lines.push("分布：1が"+dist[0]+"日、2が"+dist[1]+"日、3が"+dist[2]+"日、4が"+dist[3]+"日、5が"+dist[4]+"日");
+  lines.push("");
+  lines.push("■ 月別の平均状態");
+  monthRows.forEach(r=>lines.push("　"+r));
+  lines.push("");
+  lines.push("■ 悪化した時期（状態4以上の日）");
+  if(episodes.length) episodes.forEach(e=>lines.push("　"+e.start+(e.start!==e.end?" 〜 "+e.end:"")+"（悪い日"+e.days+"日、最悪"+e.max+"）"));
+  else lines.push("　状態4以上の日はありませんでした。");
+  lines.push("");
+  lines.push("■ 症状の部位（多い順）");
+  lines.push("　"+(partFreq.length?partFreq.map(x=>x.v+" "+x.cnt+"回").join("、"):"記録なし"));
+  lines.push("");
+  lines.push("■ 気になった誘因（多い順）");
+  lines.push("　"+(trigFreq.length?trigFreq.map(x=>x.v+" "+x.cnt+"回").join("、"):"記録なし"));
+  const text=lines.join("\n");
+  card.innerHTML="<h3>🏥 皮膚科医への報告</h3><pre style='white-space:pre-wrap;font-size:13px;line-height:1.7;font-family:inherit'>"+text.replace(/</g,"&lt;")+"</pre>"+
+    "<button class='analysis-btn' style='margin-top:12px' onclick='copyReport()'>📋 報告文をコピー</button>"+
+    "<p style='font-size:11px;color:var(--text-soft)'>コピーしてメモやメールに貼るか、この画面をそのまま診察時に見せてください。</p>";
+  window._reportText=text;
+  card.scrollIntoView({behavior:"smooth"});
+}
+function copyReport(){
+  if(navigator.clipboard&&window._reportText){
+    navigator.clipboard.writeText(window._reportText).then(()=>showToast("報告文をコピーしました"));
   }
 }
 </script>
